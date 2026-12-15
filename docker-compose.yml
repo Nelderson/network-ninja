@@ -1,0 +1,30 @@
+name: network-ninja
+
+services:
+  adguard:
+    image: adguard/adguardhome:latest
+    restart: unless-stopped
+    volumes:
+      - ./data/adguard/work:/opt/adguardhome/work
+      - ./data/adguard/conf:/opt/adguardhome/conf
+    ports:
+      # DNS. BIND_IP is your LAN address on Linux (avoids clashing with systemd-resolved).
+      - "${BIND_IP:-0.0.0.0}:53:53/udp"
+      - "${BIND_IP:-0.0.0.0}:53:53/tcp"
+      # AdGuard admin UI (post-setup it listens on 80 inside the container).
+      - "${ADGUARD_UI_PORT:-3000}:80/tcp"
+
+  ninja:
+    build: ./ninja
+    restart: unless-stopped
+    depends_on:
+      - adguard
+    env_file: .env
+    environment:
+      ADGUARD_URL: http://adguard:80
+      ADGUARD_INSTALL_URL: http://adguard:3000
+      DATA_DIR: /data
+    volumes:
+      - ./data/ninja:/data
+    ports:
+      - "${NINJA_UI_PORT:-8080}:8080/tcp"

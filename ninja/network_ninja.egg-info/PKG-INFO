@@ -1,0 +1,13 @@
+Metadata-Version: 2.4
+Name: network-ninja
+Version: 0.1.0
+Summary: DNS filtering + an AI agent that watches your home network.
+Requires-Python: >=3.11
+Requires-Dist: anthropic<3,>=2.21
+Requires-Dist: httpx>=0.28
+Requires-Dist: fastapi>=0.115
+Requires-Dist: uvicorn>=0.30
+Requires-Dist: dnspython>=2.6
+Requires-Dist: python-multipart>=0.0.9
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
