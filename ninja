@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Network Ninja host command (macOS / Linux). Windows: ninja.cmd
+#
+#   ./ninja agent ["question"]   open your AI agent (Claude Code, Codex, Gemini CLI) on your network
+#   ./ninja prompt ["question"]  print the briefing, to paste into any agent or chat app
+#   ./ninja <command>            run a Network Ninja command, e.g. status, tool, actions, approve
+set -euo pipefail
+cd "$(dirname "$0")"
+
+BRIEFING=".ninja-briefing.md"
+AGENTS=(claude codex gemini)
+
+die() { printf '\033[31mx %s\033[0m\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Network Ninja
+
+  ./ninja agent ["question"]     Investigate your network with your own AI agent.
+                                 Options: --agent claude|codex|gemini, --hours N
+  ./ninja prompt ["question"]    Print the agent briefing (add --chat for chat apps).
+  ./ninja status                 Is the service up?
+  ./ninja tool [name k=v ...]    Run an investigation tool (no name lists them).
+  ./ninja actions [--all]        Changes your agent has proposed.
+  ./ninja approve ID | reject ID Apply or discard a proposed change.
+  ./ninja router                 Detect your router and show DNS setup steps.
+  ./ninja logs                   Follow the service logs.
+EOF
+}
+
+# --- docker ------------------------------------------------------------------
+DOCKER=(docker)
+pick_docker() {
+  command -v docker >/dev/null || die "Docker isn't installed. Run install/install.sh first."
+  if ! docker info >/dev/null 2>&1; then
+    if command -v sudo >/dev/null && sudo -n docker info >/dev/null 2>&1; then
+      DOCKER=(sudo -n docker)
+    else
+      die "Can't reach Docker. Start Docker, or log out and back in if you were just added to the 'docker' group."
+    fi
+  fi
+}
+
+ninja_exec() {
+  pick_docker
+  if [[ -z "$("${DOCKER[@]}" compose ps --status running -q ninja 2>/dev/null)" ]]; then
+    die "Network Ninja isn't running. Start it with: docker compose up -d"
+  fi
+  local tty=(-T)
+  [[ -t 0 && -t 1 ]] && tty=()
+  "${DOCKER[@]}" compose exec ${tty[@]+"${tty[@]}"} ninja ninja "$@"
+}
+
+# --- agent -------------------------------------------------------------------
+copy_to_clipboard() {
+  if command -v pbcopy >/dev/null; then pbcopy
+  elif command -v wl-copy >/dev/null; then wl-copy
+  elif command -v xclip >/dev/null; then xclip -selection clipboard
+  elif command -v xsel >/dev/null; then xsel --clipboard --input
+  else return 1
+  fi
+}
+
+choose_agent() {
+  local found=() a
+  for a in "${AGENTS[@]}"; do command -v "$a" >/dev/null && found+=("$a"); done
+  if [[ -n "${NINJA_AGENT:-}" ]]; then echo "$NINJA_AGENT"; return; fi
+  if (( ${#found[@]} == 0 )); then return 1; fi
+  if (( ${#found[@]} == 1 )) || ! [[ -t 0 ]]; then echo "${found[0]}"; return; fi
+  local i=1 reply
+  echo "Which agent?" >&2
+  for a in "${found[@]}"; do echo "  $i) $a" >&2; i=$((i + 1)); done
+  read -r -p "Choose [1]: " reply </dev/tty || reply=1
+  reply="${reply:-1}"
+  if ! [[ "$reply" =~ ^[0-9]+$ ]] || (( reply < 1 || reply > ${#found[@]} )); then
+    die "No such choice: $reply"
+  fi
+  echo "${found[$((reply - 1))]}"
+}
+
+run_agent() {
+  local agent="" hours=() words=()
+  while (( $# )); do
+    case "$1" in
+      --agent) agent="${2:-}"; shift 2 ;;
+      --agent=*) agent="${1#*=}"; shift ;;
+      --hours) hours=(--hours "${2:-}"); shift 2 ;;
+      --hours=*) hours=(--hours "${1#*=}"); shift ;;
+      *) words+=("$1"); shift ;;
+    esac
+  done
+  [[ -n "$agent" ]] && NINJA_AGENT="$agent"
+
+  (umask 077; ninja_exec prompt --runner ./ninja ${hours[@]+"${hours[@]}"} ${words[@]+"${words[@]}"} > "$BRIEFING")
+
+  if ! agent="$(choose_agent)"; then
+    echo "No agent CLI found (looked for: ${AGENTS[*]})."
+    if copy_to_clipboard < "$BRIEFING"; then
+      echo "The briefing is on your clipboard: paste it into your agent, run from this folder."
+    else
+      echo "Paste the contents of $(pwd)/$BRIEFING into your agent, run from this folder."
+    fi
+    echo "Install one, e.g. Claude Code: https://claude.com/claude-code"
+    exit 0
+  fi
+
+  local kickoff="Read the file $BRIEFING in this folder and follow it: it explains this home network, the ./ninja commands you can run, and your task (at the end)."
+  echo "Opening $agent (briefing: $BRIEFING)..."
+  case "$agent" in
+    # Read-only commands run without a prompt; approve/reject still ask first.
+    claude) exec claude --allowedTools "Bash(./ninja tool:*)" "Bash(./ninja actions:*)" -- "$kickoff" ;;
+    codex)  exec codex "$kickoff" ;;
+    gemini) exec gemini -i "$kickoff" ;;
+    *) command -v "$agent" >/dev/null || die "Agent '$agent' not found."
+       exec "$agent" "$kickoff" ;;
+  esac
+}
+
+# --- main --------------------------------------------------------------------
+case "${1:-help}" in
+  help|-h|--help) usage ;;
+  agent) shift; run_agent "$@" ;;
+  prompt) shift; ninja_exec prompt --runner ./ninja "$@" ;;
+  logs) pick_docker; exec "${DOCKER[@]}" compose logs -f --tail 100 ninja ;;
+  *) ninja_exec "$@" ;;
+esac

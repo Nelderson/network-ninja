@@ -3,10 +3,11 @@
 # Network Ninja
 
 A home network defender that sets itself up. One command starts DNS filtering
-(AdGuard Home), keeps a rolling history of every DNS lookup, and gives an AI agent
-tools to investigate it. You can ask it questions, and it patrols on its own to flag
-things before you notice them. **The agent only advises. Nothing changes until you
-approve it.**
+(AdGuard Home), keeps a rolling history of every DNS lookup, and checks it on its own
+to flag things before you notice them. To dig deeper, **bring the AI agent you already
+use** (Claude Code, Codex or Gemini CLI): `./ninja agent` hands it a briefing and the
+tools to investigate. No API key and no extra bill. **The agent only advises. Nothing
+changes until you say yes.**
 
 ```
 your devices ──DNS──▶ AdGuard Home ──▶ upstream DNS
@@ -14,16 +15,16 @@ your devices ──DNS──▶ AdGuard Home ──▶ upstream DNS
                           ▼
                   ninja: ingest ─▶ SQLite (last N hours)
                          probes ─▶ AdGuard / 1.1.1.1 / router / internet health
-                         agent  ─▶ read-only tools + propose_action
-                         patrol ─▶ report every N hours
-                         web UI ─▶ reports, approvals, "ask the ninja"
+                         check  ─▶ rule-based report every N hours (free)
+                         web UI ─▶ stats, reports, approvals
+
+./ninja agent ─▶ your agent CLI ─▶ ./ninja tool … (read-only) + propose_action
 ```
 
 ## Install
 
 One command. It installs Docker if you don't have it, downloads Network Ninja,
-and walks you through setup. You'll want an [Anthropic API key](https://console.anthropic.com/)
-handy (optional: filtering works without one).
+and walks you through setup. No accounts or API keys needed.
 
 **macOS / Linux** (Terminal):
 
@@ -53,7 +54,7 @@ after WSL 2 is installed; just run the same command again afterwards.
 Then setup (`setup.sh`, or `setup.ps1` on Windows) runs automatically and:
 
 1. Detects this machine's LAN IP and your router's address.
-2. Generates an admin password, asks for your Anthropic API key, and writes `.env`.
+2. Generates an admin password and writes `.env`.
 3. Starts AdGuard Home and Network Ninja, completing AdGuard's setup wizard for you.
 4. **Fingerprints your router** and prints the exact steps to point its DNS at this machine.
 
@@ -78,36 +79,57 @@ ISP gateways and consumer routers:
 | ISP-locked (workarounds shown) | Xfinity, Cox Panoramic, AT&T, Spectrum, T-Mobile Home Internet |
 
 Unrecognised routers get generic instructions. Re-run anytime:
-`docker compose exec ninja ninja router`. Add routers in `ninja/ninja/router/catalog.py`.
+`docker compose exec ninja ninja router`. Add routers in `service/ninja/router/catalog.py`.
 
 ## Using it
 
 - **Dashboard** (`:8080`): 24h stats, setup steps until traffic arrives, pending
-  approvals, a box to ask questions, and patrol reports.
-- **Patrol**: every `PATROL_INTERVAL_HOURS`, the agent checks precomputed signals
-  (new devices, query spikes, repeatedly blocked domains, failed probes, slow DNS),
-  investigates anything notable and writes a short report.
-- **Advise → confirm**: the agent can only queue `block_domain` / `unblock_domain`
-  proposals with its evidence. You approve or reject each one in the dashboard or CLI.
+  approvals, and reports.
+- **Automatic checks**: every `PATROL_INTERVAL_HOURS`, Network Ninja looks for new devices,
+  query spikes, repeatedly blocked domains, failed health probes and slow DNS, and writes a
+  short report. This is rule-based and free.
+- **Ask your AI agent**: from the `network-ninja` folder on the machine running it:
 
-CLI (inside the container):
+  ```bash
+  ./ninja agent "why was the internet slow around 9pm?"     # Windows: .\ninja.cmd agent "..."
+  ./ninja agent                                             # no question = run a patrol
+  ```
+
+  It finds Claude Code, Codex or Gemini CLI (asks if you have several; `--agent codex` to pick),
+  writes `.ninja-briefing.md` (how to behave, a snapshot of your network, the commands it can
+  run) and opens the agent on it. The agent investigates with read-only `./ninja tool …`
+  commands. No agent CLI? The briefing is copied to your clipboard to paste anywhere. Using a
+  chat app like claude.ai or ChatGPT? The dashboard's **Copy this briefing** link gives a
+  version with more data baked in; the agent will ask you to run commands when it needs more.
+- **Advise → confirm**: the agent can only queue `block_domain` / `unblock_domain` proposals
+  with its evidence. It applies one (`./ninja approve ID`) only if you say yes in the chat, or
+  you approve it in the dashboard.
+
+Host commands (`./ninja help`):
 
 ```bash
-docker compose exec ninja ninja ask "why was the internet slow around 9pm?"
-docker compose exec ninja ninja patrol --hours 12
-docker compose exec ninja ninja actions
-docker compose exec ninja ninja approve 3
+./ninja status                                  # is it up?
+./ninja tool                                    # list investigation tools
+./ninja tool search_queries domain=netflix hours=6
+./ninja actions                                 # proposed changes
+./ninja approve 3                               # or: reject 3
+./ninja prompt "question" > briefing.md         # just the briefing
+./ninja logs
 ```
+
+**Optional built-in AI.** If you'd rather have questions answered in the dashboard and AI-written
+patrol reports without your own agent, set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in
+`.env` (billed to that key), then `docker compose up -d`.
 
 ## Configuration (`.env`)
 
 | Key | Default | Meaning |
 |---|---|---|
-| `AI_PROVIDER` | `anthropic` | Cloud (Claude). A `local` provider (Ollama / LM Studio) is planned. |
-| `AI_MODEL` | `claude-opus-5-5` | Model used for questions and patrols |
-| `ANTHROPIC_API_KEY` | | Required for the agent. Filtering works without it. |
+| `AI_PROVIDER` | `none` | `none` = bring your own agent (`./ninja agent`). `anthropic` = optional built-in AI. |
+| `ANTHROPIC_API_KEY` | | Only for `AI_PROVIDER=anthropic` |
+| `AI_MODEL` | `claude-opus-5-5` | Model for the built-in AI |
 | `RETENTION_HOURS` | `72` | How far back the agent can look |
-| `PATROL_INTERVAL_HOURS` | `6` | `0` disables patrols |
+| `PATROL_INTERVAL_HOURS` | `6` | How often the automatic check runs; `0` disables it |
 
 ## Limitations
 
@@ -122,7 +144,7 @@ docker compose exec ninja ninja approve 3
 ## Development
 
 ```bash
-cd ninja && pip install -e '.[dev]' && pytest
+cd service && pip install -e '.[dev]' && pytest
 ```
 
 ## Roadmap

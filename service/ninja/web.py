@@ -1,4 +1,4 @@
-"""Small LAN dashboard: status, router setup, pending approvals, ask the agent."""
+"""Small LAN dashboard: status, router setup, pending approvals, and asking an AI agent."""
 import asyncio
 import html
 import json
@@ -6,10 +6,10 @@ import secrets
 import time
 
 from fastapi import Depends, FastAPI, Form, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from . import actions, agent, analytics, db
+from . import actions, agent, analytics, briefing, db
 from .adguard import AdGuard
 from .config import settings
 from .providers import ProviderError
@@ -38,7 +38,7 @@ pre{white-space:pre-wrap;margin:0;font:13.5px/1.55 ui-monospace,SFMono-Regular,M
 button{font:inherit;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.ok{color:var(--ok)}button.bad{color:var(--bad)}
 textarea{width:100%;font:inherit;padding:8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
-form.inline{display:inline}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}details summary{cursor:pointer}
+a{color:var(--accent)}code{font:13.5px ui-monospace,Menlo,monospace}form.inline{display:inline}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}details summary{cursor:pointer}
 """
 
 
@@ -64,7 +64,8 @@ def create_app(ag: AdGuard) -> FastAPI:
 
         parts = ["<h1>Network Ninja</h1>",
                  f"<div class=muted>DNS server {e(settings.lan_ip or '?')} · router {e(settings.gateway_ip or '?')} · "
-                 f"{settings.retention_hours}h history · AI: {e(settings.ai_provider)}</div>"]
+                 f"{settings.retention_hours}h history · AI: "
+                 f"{e(settings.ai_provider if settings.ai_enabled else 'your own agent')}</div>"]
 
         parts.append("<div class='card stats'>" + "".join(
             f"<div class=stat><span class=muted>{label}</span><b>{e(val)}</b></div>" for label, val in [
@@ -86,15 +87,27 @@ def create_app(ag: AdGuard) -> FastAPI:
         parts.append("<div class=card><h2>Waiting for your approval</h2>"
                      + (f"<table>{rows}</table>" if rows else "<span class=muted>Nothing pending.</span>") + "</div>")
 
-        parts.append("<div class=card><h2>Ask the ninja</h2><form method=post action='/ask'>"
-                     "<textarea name=question rows=3 placeholder='Why was the internet slow last night? "
-                     "What is my TV talking to?'></textarea><div class=row style='margin-top:8px'>"
-                     "<button class=primary>Ask</button><span class=muted>Takes up to a minute.</span></div></form>"
-                     "<form method=post action='/patrol' style='margin-top:8px'><button>Run a patrol now</button></form></div>")
+        if settings.ai_enabled:
+            parts.append("<div class=card><h2>Ask the ninja</h2><form method=post action='/ask'>"
+                         "<textarea name=question rows=3 placeholder='Why was the internet slow last night? "
+                         "What is my TV talking to?'></textarea><div class=row style='margin-top:8px'>"
+                         "<button class=primary>Ask</button><span class=muted>Takes up to a minute.</span></div></form>"
+                         "<form method=post action='/patrol' style='margin-top:8px'><button>Run a patrol now</button></form></div>")
+        else:
+            parts.append(
+                "<div class=card><h2>Ask your AI agent</h2>"
+                "<p style='margin-top:0'>Use the agent you already have (Claude Code, Codex or Gemini CLI). "
+                "On the machine running Network Ninja, in the <code>network-ninja</code> folder:</p>"
+                "<pre>./ninja agent \"why was the internet slow last night?\"\n"
+                ".\\ninja.cmd agent \"...\"        (Windows)</pre>"
+                "<p class=muted>It opens your agent with a briefing and the commands it needs. It can propose "
+                "blocks, but nothing changes until you say yes. Using a chat app instead? "
+                "<a href='/briefing.txt'>Copy this briefing</a> into it.</p>"
+                "<form method=post action='/patrol'><button>Run a check now</button></form></div>")
 
         for r in reports:
             open_attr = " open" if (answer and r["id"] == answer) or r is reports[0] else ""
-            title = "Patrol report" if r["kind"] == "patrol" else f"Q: {r['prompt'][:90]}"
+            title = ("Patrol report" if settings.ai_enabled else "Automatic check") if r["kind"] == "patrol" else f"Q: {r['prompt'][:90]}"
             parts.append(f"<div class=card><details{open_attr}><summary><b>{e(title)}</b> "
                          f"<span class=muted>{e(r['time'])}</span></summary><pre style='margin-top:12px'>"
                          f"{e(r['content'])}</pre></details></div>")
@@ -145,6 +158,10 @@ def create_app(ag: AdGuard) -> FastAPI:
     def api_overview(hours: float = 24):
         with db.session() as conn:
             return analytics.overview(conn, hours)
+
+    @app.get("/briefing.txt", response_class=PlainTextResponse)
+    def briefing_txt(q: str = "", hours: float | None = None):
+        return briefing.build(q[:2000], hours, runner="./ninja", chat=True)
 
     @app.get("/api/actions")
     def api_actions(status: str | None = "pending"):

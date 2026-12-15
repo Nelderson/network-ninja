@@ -134,6 +134,8 @@ fetch_ninja() {
   fi
   bold "Downloading Network Ninja ($NINJA_REPO@$NINJA_REF) to $NINJA_DIR..."
   mkdir -p "$NINJA_DIR"
+  # Pre-0.2 layout kept the service in ninja/; that path is now the ./ninja command.
+  if [[ -f "$NINJA_DIR/ninja/pyproject.toml" ]]; then rm -rf "${NINJA_DIR:?}/ninja"; fi
   # Extract over any existing install; .env and data/ aren't in the archive, so they're kept.
   curl -fsSL "https://codeload.github.com/${NINJA_REPO}/tar.gz/${NINJA_REF}" \
     | tar -xz -C "$NINJA_DIR" --strip-components=1 \

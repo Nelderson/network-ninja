@@ -15,7 +15,7 @@ services:
       - "${ADGUARD_UI_PORT:-3000}:80/tcp"
 
   ninja:
-    build: ./ninja
+    build: ./service
     restart: unless-stopped
     depends_on:
       - adguard

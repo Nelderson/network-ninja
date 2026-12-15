@@ -44,19 +44,10 @@ else
   BIND_IP="0.0.0.0"
   [[ "$OS" == "Linux" && -n "$LAN_IP" ]] && BIND_IP="$LAN_IP"
 
-  echo
-  echo "Network Ninja uses Claude (cloud) for analysis. Paste an Anthropic API key,"
-  echo "or press Enter to skip (filtering still works; add the key to .env later)."
-  API_KEY=""
-  if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then API_KEY="$ANTHROPIC_API_KEY"; echo "  (using ANTHROPIC_API_KEY from your environment)"
-  elif [[ -r /dev/tty ]]; then read -r -s -p "ANTHROPIC_API_KEY: " API_KEY </dev/tty || true; echo
-  fi
-
   sed -e "s|^LAN_IP=.*|LAN_IP=${LAN_IP}|" \
       -e "s|^GATEWAY_IP=.*|GATEWAY_IP=${GATEWAY_IP}|" \
       -e "s|^BIND_IP=.*|BIND_IP=${BIND_IP}|" \
       -e "s|^ADGUARD_PASSWORD=.*|ADGUARD_PASSWORD=${PASSWORD}|" \
-      -e "s|^ANTHROPIC_API_KEY=.*|ANTHROPIC_API_KEY=${API_KEY:-}|" \
       .env.example > .env
   chmod 600 .env
   bold "Wrote .env"
@@ -83,6 +74,9 @@ echo "  Ninja dashboard:  http://${LAN_IP:-localhost}:${NINJA_UI_PORT:-8080}"
 echo "  AdGuard admin:    http://${LAN_IP:-localhost}:${ADGUARD_UI_PORT:-3000}"
 echo "  Login:            ${ADGUARD_USER} / ${ADGUARD_PASSWORD}"
 echo "  Quick test:       nslookup example.com ${LAN_IP:-127.0.0.1}"
+echo
+bold "Ask your AI agent about your network (Claude Code, Codex or Gemini CLI):"
+echo "  cd \"$(pwd)\" && ./ninja agent \"is anything on my network acting weird?\""
 echo
 warn "Reserve ${LAN_IP:-the IP of this machine} for it in your router (DHCP reservation),"
 warn "so the DNS address you just gave your router never changes."

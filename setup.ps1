@@ -43,21 +43,9 @@ if (Test-Path $envPath) {
     $bindIp = '0.0.0.0'
     if ($LanIp -and (Get-NetUDPEndpoint -LocalPort 53 -ErrorAction SilentlyContinue)) { $bindIp = $LanIp }
 
-    Write-Host ''
-    Write-Host 'Network Ninja uses Claude (cloud) for analysis. Paste an Anthropic API key,'
-    Write-Host 'or press Enter to skip (filtering still works; add the key to .env later).'
-    $apiKey = $env:ANTHROPIC_API_KEY
-    if ($apiKey) {
-        Write-Host '  (using ANTHROPIC_API_KEY from your environment)'
-    } else {
-        $secure = Read-Host 'ANTHROPIC_API_KEY' -AsSecureString
-        $apiKey = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
-            [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-    }
-
     $values = @{
         LAN_IP = $LanIp; GATEWAY_IP = $GatewayIp; BIND_IP = $bindIp
-        ADGUARD_PASSWORD = $password; ANTHROPIC_API_KEY = $apiKey
+        ADGUARD_PASSWORD = $password
     }
     $lines = Get-Content (Join-Path $PSScriptRoot '.env.example') | ForEach-Object {
         $line = $_
@@ -99,6 +87,9 @@ Write-Host "  Ninja dashboard:  http://${hostName}:$($cfg.NINJA_UI_PORT)"
 Write-Host "  AdGuard admin:    http://${hostName}:$($cfg.ADGUARD_UI_PORT)"
 Write-Host "  Login:            $($cfg.ADGUARD_USER) / $($cfg.ADGUARD_PASSWORD)"
 Write-Host "  Quick test:       nslookup example.com $hostName"
+Write-Host ''
+Say 'Ask your AI agent about your network (Claude Code, Codex or Gemini CLI):'
+Write-Host "  cd `"$PSScriptRoot`"; .\ninja.cmd agent `"is anything on my network acting weird?`""
 Write-Host ''
 Warn "Reserve $hostName for this machine in your router (DHCP reservation),"
 Warn 'so the DNS address you just gave your router never changes.'

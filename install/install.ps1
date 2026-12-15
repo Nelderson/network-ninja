@@ -115,6 +115,8 @@ function Get-Ninja {
     Expand-Archive -Path $zip -DestinationPath $tmp -Force
     $src = Get-ChildItem $tmp | Select-Object -First 1
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+    # Pre-0.2 layout kept the service in ninja\; that path is now the ninja command.
+    if (Test-Path (Join-Path $Dir 'ninja\pyproject.toml')) { Remove-Item (Join-Path $Dir 'ninja') -Recurse -Force }
     # Copy over any existing install; .env and data\ aren't in the archive, so they're kept.
     Copy-Item -Path (Join-Path $src.FullName '*') -Destination $Dir -Recurse -Force
     Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
