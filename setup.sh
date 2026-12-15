@@ -8,8 +8,9 @@ bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
 die()  { printf '\033[31mx %s\033[0m\n' "$*" >&2; exit 1; }
 
-command -v docker >/dev/null || die "Docker isn't installed. Get it at https://docs.docker.com/get-docker/"
-docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required ('docker compose')."
+DOCKER="${DOCKER:-docker}"   # the installer may pass "sudo docker"
+command -v docker >/dev/null || die "Docker isn't installed. Run install/install.sh, or get it at https://docs.docker.com/get-docker/"
+$DOCKER compose version >/dev/null 2>&1 || die "Docker Compose v2 is required ('docker compose')."
 
 OS="$(uname -s)"
 GATEWAY_IP=""; LAN_IP=""
@@ -46,7 +47,10 @@ else
   echo
   echo "Network Ninja uses Claude (cloud) for analysis. Paste an Anthropic API key,"
   echo "or press Enter to skip (filtering still works; add the key to .env later)."
-  read -r -s -p "ANTHROPIC_API_KEY: " API_KEY || true; echo
+  API_KEY=""
+  if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then API_KEY="$ANTHROPIC_API_KEY"; echo "  (using ANTHROPIC_API_KEY from your environment)"
+  elif [[ -r /dev/tty ]]; then read -r -s -p "ANTHROPIC_API_KEY: " API_KEY </dev/tty || true; echo
+  fi
 
   sed -e "s|^LAN_IP=.*|LAN_IP=${LAN_IP}|" \
       -e "s|^GATEWAY_IP=.*|GATEWAY_IP=${GATEWAY_IP}|" \
@@ -60,16 +64,16 @@ fi
 
 mkdir -p data/adguard/work data/adguard/conf data/ninja
 bold "Starting containers..."
-docker compose up -d --build
+$DOCKER compose up -d --build
 
 bold "Waiting for Network Ninja to finish first-run setup..."
 for _ in $(seq 1 60); do
-  if docker compose exec -T ninja ninja status >/dev/null 2>&1; then break; fi
+  if $DOCKER compose exec -T ninja ninja status >/dev/null 2>&1; then break; fi
   sleep 2
 done
 
 echo
-docker compose exec -T ninja ninja router || warn "Router check failed; run 'docker compose exec ninja ninja router' later."
+$DOCKER compose exec -T ninja ninja router || warn "Router check failed; run 'docker compose exec ninja ninja router' later."
 
 # shellcheck disable=SC1091
 source .env
@@ -78,4 +82,7 @@ bold "You're up."
 echo "  Ninja dashboard:  http://${LAN_IP:-localhost}:${NINJA_UI_PORT:-8080}"
 echo "  AdGuard admin:    http://${LAN_IP:-localhost}:${ADGUARD_UI_PORT:-3000}"
 echo "  Login:            ${ADGUARD_USER} / ${ADGUARD_PASSWORD}"
-echo "  Quick test:       dig @${LAN_IP:-127.0.0.1} example.com"
+echo "  Quick test:       nslookup example.com ${LAN_IP:-127.0.0.1}"
+echo
+warn "Reserve ${LAN_IP:-the IP of this machine} for it in your router (DHCP reservation),"
+warn "so the DNS address you just gave your router never changes."
